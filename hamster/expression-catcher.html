@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Espejo de Expresiones</title>
+<style>
+  :root{
+    --bg: #0a0c0d;
+    --panel: #101315;
+    --line: #232a2c;
+    --accent: #4dfff0;
+    --accent-dim: #1f6f66;
+    --amber: #ffb454;
+    --text: #d8e4e2;
+    --text-dim: #6d7d7a;
+    --mono: 'IBM Plex Mono', 'Courier New', monospace;
+    --sans: 'Helvetica Neue', Arial, sans-serif;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; margin:0; }
+  body{
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    display:flex;
+    flex-direction:column;
+    height:100vh;
+    overflow:hidden;
+  }
+  header{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding: 14px 22px;
+    border-bottom: 1px solid var(--line);
+    font-family: var(--mono);
+    letter-spacing: 0.08em;
+    font-size: 12px;
+    color: var(--text-dim);
+    flex-shrink:0;
+  }
+  header .title{
+    color: var(--accent);
+    font-size: 13px;
+  }
+  header .status{
+    display:flex;
+    align-items:center;
+    gap:8px;
+  }
+  .dot{
+    width:8px; height:8px; border-radius:50%;
+    background: var(--text-dim);
+    transition: background .3s;
+  }
+  .dot.live{ background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .dot.error{ background:#ff6b6b; }
+
+  main{
+    flex:1;
+    display:flex;
+    min-height:0;
+  }
+  .stage{
+    flex:1;
+    position:relative;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    min-width:0;
+  }
+  .stage-left{
+    border-right: 1px solid var(--line);
+    background:
+      radial-gradient(circle at 50% 40%, var(--panel-glow, transparent) 0%, transparent 60%),
+      var(--panel);
+    flex-direction: column;
+    transition: background 0.6s ease;
+  }
+  .stage-right{
+    background: #000;
+  }
+
+  /* ---- LEFT: expression display ---- */
+  .icon-wrap{
+    position:relative;
+    width: min(46vh, 46vw);
+    height: min(46vh, 46vw);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+  }
+  .icon-wrap svg{
+    width:100%; height:100%;
+    filter: drop-shadow(0 0 24px var(--icon-glow, rgba(77,255,240,0.25)));
+    transition: filter .5s ease;
+  }
+  .icon-wrap svg *{ transition: all .35s ease; }
+
+  .label-block{
+    margin-top: 28px;
+    text-align:center;
+  }
+  .label-eyebrow{
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    color: var(--text-dim);
+    text-transform:uppercase;
+  }
+  .label-main{
+    font-family: var(--sans);
+    font-weight:700;
+    font-size: 34px;
+    letter-spacing: 0.02em;
+    margin-top: 4px;
+    color: var(--accent);
+    text-transform: capitalize;
+    transition: color .4s ease;
+  }
+  .confidence-bar{
+    margin: 16px auto 0;
+    width: 220px;
+    height: 3px;
+    background: var(--line);
+    position:relative;
+    border-radius: 2px;
+    overflow:hidden;
+  }
+  .confidence-bar > span{
+    position:absolute; left:0; top:0; bottom:0;
+    background: var(--accent);
+    width:0%;
+    transition: width .4s ease, background .4s ease;
+  }
+
+  /* ---- RIGHT: camera + HUD ---- */
+  video{
+    width:100%; height:100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+  }
+  canvas.overlay{
+    position:absolute; inset:0;
+    width:100%; height:100%;
+    transform: scaleX(-1);
+    pointer-events:none;
+  }
+  .corner{
+    position:absolute;
+    width: 26px; height: 26px;
+    border-color: var(--accent-dim);
+    border-style: solid;
+    opacity: .8;
+  }
+  .corner.tl{ top:16px; left:16px; border-width: 2px 0 0 2px; }
+  .corner.tr{ top:16px; right:16px; border-width: 2px 2px 0 0; }
+  .corner.bl{ bottom:16px; left:16px; border-width: 0 0 2px 2px; }
+  .corner.br{ bottom:16px; right:16px; border-width: 0 2px 2px 0; }
+
+  .scan-label{
+    position:absolute;
+    top:16px; left:52px;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    color: var(--accent);
+    text-transform:uppercase;
+    display:flex;
+    align-items:center;
+    gap:6px;
+  }
+
+  .readout{
+    position:absolute;
+    bottom: 16px; right: 16px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    background: rgba(0,0,0,0.45);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 8px 10px;
+    min-width: 150px;
+    backdrop-filter: blur(2px);
+  }
+  .readout .row{
+    display:flex;
+    justify-content:space-between;
+    gap: 10px;
+    margin: 2px 0;
+  }
+  .readout .row span:last-child{ color: var(--text); }
+  .readout .row.top span{ color: var(--accent) !important; }
+
+  .overlay-msg{
+    position:absolute; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    flex-direction:column;
+    gap:10px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-dim);
+    text-align:center;
+    padding: 20px;
+    background: rgba(0,0,0,0.6);
+  }
+  .overlay-msg.hidden{ display:none; }
+  .btn{
+    margin-top: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--bg);
+    background: var(--accent);
+    border: none;
+    padding: 10px 18px;
+    border-radius: 3px;
+    cursor:pointer;
+  }
+  .btn:hover{ opacity:.85; }
+
+  @media (max-width: 760px){
+    main{ flex-direction: column; }
+    .stage-left{ border-right:none; border-bottom:1px solid var(--line); }
+    .icon-wrap{ width: 42vw; height: 42vw; }
+    .label-main{ font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <!-- <div class="title">◈ ESPEJO DE EXPRESIONES</div> -->
+  <div class="status">
+    <span id="statusText">inicializando modelos…</span>
+    <span class="dot" id="statusDot"></span>
+  </div>
+</header>
+
+<main>
+  <section class="stage stage-left" id="stageLeft">
+    <div class="icon-wrap" id="iconWrap"></div>
+    <div class="label-block">
+      <div class="label-eyebrow">expresión detectada</div>
+      <div class="label-main" id="labelMain">—</div>
+      <div class="confidence-bar"><span id="confBar"></span></div>
+    </div>
+  </section>
+
+  <section class="stage stage-right">
+    <video id="video" autoplay muted playsinline></video>
+    <canvas class="overlay" id="overlay"></canvas>
+    <div class="corner tl"></div><div class="corner tr"></div>
+    <div class="corner bl"></div><div class="corner br"></div>
+    <!-- <div class="scan-label"><span class="dot live" style="width:6px;height:6px;"></span> CÁMARA</div> -->
+    <div class="readout" id="readout"></div>
+    <div class="overlay-msg" id="overlayMsg">
+      <div>Este programa necesita acceso a tu cámara<br/>para leer expresiones faciales.</div>
+      <button class="btn" id="startBtn">Activar cámara</button>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+<script>
+// ---------------------------------------------------------------
+// Espejo de Expresiones
+// Lee la expresión facial por cámara (face-api.js) y muestra un
+// ícono/imagen correspondiente en el panel izquierdo.
+//
+// Para usar TUS PROPIAS IMÁGENES en vez de los íconos SVG:
+// reemplazá el contenido de EXPRESSIONS[x].render por algo como
+//   () => `<img src="ruta/o/url/de/tu/imagen.png" style="width:100%;height:100%;object-fit:contain;" />`
+// ---------------------------------------------------------------
+
+const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
+
+const video = document.getElementById('video');
+const overlay = document.getElementById('overlay');
+const octx = overlay.getContext('2d');
+const iconWrap = document.getElementById('iconWrap');
+const labelMain = document.getElementById('labelMain');
+const confBar = document.getElementById('confBar');
+const readout = document.getElementById('readout');
+const statusDot = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+const overlayMsg = document.getElementById('overlayMsg');
+const startBtn = document.getElementById('startBtn');
+const stageLeft = document.getElementById('stageLeft');
+
+// -----------------------------------------------------------------
+// PONÉ ACÁ TUS PROPIAS IMÁGENES
+// -----------------------------------------------------------------
+// Escribí la ruta o URL de la imagen para cada expresión.
+// - Si el archivo está en la misma carpeta que este .html:  'feliz.png'
+// - Si está en una subcarpeta:                                'img/feliz.png'
+// - Si es una URL de internet:                                'https://...'
+// Dejá '' (vacío) en las que quieras que sigan mostrando el ícono SVG.
+const CUSTOM_IMAGES = {
+  neutral:   'images/neutral.png',
+  happy:     'images/happy.jpg',
+  sad:       'images/sad.jpg',
+  angry:     'images/angry.jpg',
+  surprised: 'images/surprised.jpg',
+  fearful:   'images/fearful.jpg',
+  disgusted: 'images/disgusted.jpg'
+};
+// -----------------------------------------------------------------
+
+// Definición de cada expresión: color de acento, glow, y el ícono SVG.
+const EXPRESSIONS = {
+  neutral: {
+    label: 'neutral', color: '#9fb0ad', glow: 'rgba(159,176,173,0.3)',
+    svg: `<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-width="3"/>
+      <circle cx="42" cy="52" r="4" fill="currentColor"/><circle cx="78" cy="52" r="4" fill="currentColor"/>
+      <line x1="42" y1="80" x2="78" y2="80" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>`
+  },
+  happy: {
+    label: 'feliz', color: '#4dfff0', glow: 'rgba(77,255,240,0.35)',
+    svg: `<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-width="3"/>
+      <circle cx="42" cy="50" r="4" fill="currentColor"/><circle cx="78" cy="50" r="4" fill="currentColor"/>
+      <path d="M38 76 Q60 96 82 76" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>`
+  },
+  sad: {
+    label: 'triste', color: '#6f9bd8', glow: 'rgba(111,155,216,0.35)',
+    svg: `<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-width="3"/>
+      <circle cx="42" cy="52" r="4" fill="currentColor"/><circle cx="78" cy="52" r="4" fill="currentColor"/>
+      <path d="M38 86 Q60 68 82 86" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>`
+  },
+  angry: {
+    label: 'enojado/a', color: '#ff6b6b', glow: 'rgba(255,107,107,0.35)',
+    svg: `<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-width="3"/>
+      <line x1="34" y1="42" x2="50" y2="50" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      <line x1="86" y1="42" x2="70" y2="50" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="42" cy="56" r="3.5" fill="currentColor"/><circle cx="78" cy="56" r="3.5" fill="currentColor"/>
+      <path d="M40 84 Q60 72 80 84" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>`
+  },
+  surprised: {
+    label: 'sorprendido/a', color: '#ffb454', glow: 'rgba(255,180,84,0.35)',
+    svg: `<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-width="3"/>
+      <circle cx="42" cy="50" r="4" fill="currentColor"/><circle cx="78" cy="50" r="4" fill="currentColor"/>
+      <circle cx="60" cy="82" r="10" fill="none" stroke="currentColor" stroke-width="3"/></svg>`
+  },
+  fearful: {
+    label: 'miedo', color: '#c98bd8', glow: 'rgba(201,139,216,0.35)',
+    svg: `<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-width="3"/>
+      <circle cx="42" cy="50" r="5" fill="currentColor"/><circle cx="78" cy="50" r="5" fill="currentColor"/>
+      <path d="M42 84 Q60 74 78 84" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>`
+  },
+  disgusted: {
+    label: 'disgusto', color: '#8fd85c', glow: 'rgba(143,216,92,0.35)',
+    svg: `<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-width="3"/>
+      <line x1="34" y1="48" x2="50" y2="44" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="42" cy="56" r="3.5" fill="currentColor"/><circle cx="78" cy="56" r="3.5" fill="currentColor"/>
+      <path d="M40 82 Q52 90 60 80 Q68 90 80 82" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>`
+  }
+};
+
+let currentKey = null;
+let smoothingBuffer = [];
+const BUFFER_SIZE = 6; // votación por mayoría para evitar parpadeo
+
+function setStatus(text, mode){
+  statusText.textContent = text;
+  statusDot.className = 'dot' + (mode ? ' ' + mode : '');
+}
+
+function renderExpression(key, score){
+  const def = EXPRESSIONS[key] || EXPRESSIONS.neutral;
+  if(key !== currentKey){
+    currentKey = key;
+    const customSrc = CUSTOM_IMAGES[key];
+    if(customSrc){
+      iconWrap.innerHTML = `<img src="${customSrc}" alt="${def.label}" style="width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 0 24px ${def.glow});" />`;
+    } else {
+      iconWrap.innerHTML = def.svg;
+      iconWrap.style.color = def.color;
+      iconWrap.querySelector('svg').style.setProperty('--icon-glow', def.glow);
+    }
+    labelMain.textContent = def.label;
+    labelMain.style.color = def.color;
+    stageLeft.style.setProperty('--panel-glow', def.glow);
+    confBar.style.background = def.color;
+  }
+  confBar.style.width = Math.round(score * 100) + '%';
+}
+
+function updateReadout(expressions){
+  const sorted = Object.entries(expressions).sort((a,b) => b[1]-a[1]);
+  readout.innerHTML = sorted.map(([name, val], i) => {
+    const label = (EXPRESSIONS[name] && EXPRESSIONS[name].label) || name;
+    return `<div class="row ${i===0 ? 'top' : ''}"><span>${label}</span><span>${Math.round(val*100)}%</span></div>`;
+  }).join('');
+}
+
+function majorityVote(key){
+  smoothingBuffer.push(key);
+  if(smoothingBuffer.length > BUFFER_SIZE) smoothingBuffer.shift();
+  const counts = {};
+  smoothingBuffer.forEach(k => counts[k] = (counts[k]||0) + 1);
+  return Object.entries(counts).sort((a,b) => b[1]-a[1])[0][0];
+}
+
+async function loadModels(){
+  setStatus('cargando modelos…');
+  await Promise.all([
+    faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+    faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL)
+  ]);
+}
+
+async function startCamera(){
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    video.srcObject = stream;
+    overlayMsg.classList.add('hidden');
+    setStatus('modelos listos, iniciando cámara…');
+    video.addEventListener('loadedmetadata', () => {
+      overlay.width = video.videoWidth;
+      overlay.height = video.videoHeight;
+      detectLoop();
+    });
+  }catch(err){
+    setStatus('sin acceso a la cámara', 'error');
+    overlayMsg.classList.remove('hidden');
+    overlayMsg.querySelector('div').textContent =
+      'No se pudo acceder a la cámara (' + err.name + '). Revisá los permisos del navegador e intentá de nuevo.';
+  }
+}
+
+async function detectLoop(){
+  const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+  setStatus('');
+
+  async function tick(){
+    if(video.readyState === 4){
+      const result = await faceapi.detectSingleFace(video, options).withFaceExpressions();
+      octx.clearRect(0, 0, overlay.width, overlay.height);
+
+      if(result){
+        const box = result.detection.box;
+        octx.strokeStyle = '#4dfff0';
+        octx.lineWidth = 2;
+        octx.strokeRect(box.x, box.y, box.width, box.height);
+
+        const expr = result.expressions;
+        const [topKey, topScore] = Object.entries(expr).sort((a,b) => b[1]-a[1])[0];
+        const votedKey = majorityVote(topKey);
+        renderExpression(votedKey, expr[votedKey] ?? topScore);
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+  tick();
+}
+
+startBtn.addEventListener('click', startCamera);
+
+(async function init(){
+  renderExpression('neutral', 0);
+  try{
+    await loadModels();
+    setStatus('listo — activá la cámara');
+  }catch(e){
+    setStatus('error al cargar modelos', 'error');
+    overlayMsg.querySelector('div').textContent = 'No se pudieron cargar los modelos de detección. Revisá tu conexión a internet.';
+    return;
+  }
+})();
+</script>
+</body>
+</html>
